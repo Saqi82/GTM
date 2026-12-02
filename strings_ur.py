@@ -1,0 +1,33 @@
+"""Urdu text used by the user interface."""
+
+from brand import APP_SHORT_NAME
+
+PIN_CREATE_TITLE = "اپنا 4 ہندسوں کا پن بنائیں"
+PIN_CONFIRM_TITLE = "پن کی تصدیق کے لیے دوبارہ درج کریں"
+PIN_ENTER_TITLE = "اپنا پن درج کریں"
+PIN_SETUP_WARNING = (
+    "پن بھول جانے پر اسے واپس حاصل نہیں کیا جا سکتا۔ "
+    "رسائی کے لیے صرف بیک اپ بحال کرنا ممکن ہے۔"
+)
+PIN_FORGOT_WARNING = "پن بھول گئے؟ رسائی کے لیے اپنا بیک اپ بحال کریں۔"
+PIN_MISMATCH = "دونوں پن مختلف ہیں۔ دوبارہ کوشش کریں۔"
+PIN_INCORRECT = "پن درست نہیں۔ دوبارہ کوشش کریں۔"
+PIN_CLEAR = "صاف"
+PIN_BACKSPACE = "آخری ہندسہ مٹائیں"
+RESTORE_BACKUP = "بیک اپ بحال کریں"
+RESTORE_PICKER_TITLE = f"{APP_SHORT_NAME} بیک اپ منتخب کریں"
+RESTORE_INVALID_FILE = f"منتخب فائل {APP_SHORT_NAME} بیک اپ نہیں ہے۔"
+RESTORE_SUCCESS = "بیک اپ بحال ہو گیا۔ اب بیک اپ والا پن درج کریں۔"
+RESTORE_FAILED = "بیک اپ بحال نہیں ہو سکا۔ فائل درست اور قابلِ رسائی ہونی چاہیے۔"
+SETTINGS_TITLE = "ترتیبات"
+SETTINGS_DESCRIPTION = "پن بھول جانے کی صورت میں صرف بیک اپ بحال کیا جا سکتا ہے۔"
+CLOSE = "بند کریں"
+TAB_NEW_BILTI = "نئی بلٹی"
+TAB_RECORDS = "ریکارڈ"
+TAB_ACCOUNTS = "حساب"
+TAB_REPORTS = "رپورٹ"
+PLACEHOLDER = "یہ حصہ اگلے مرحلے میں شامل کیا جائے گا۔"
+STAT_SAMPLE = "نمونہ"
+STATUS_CLEAR = "صاف"
+STATUS_GARI_BAQI = "گاڑی باقی"
+STATUS_PARTY_BAQI = "پارٹی باقی"
