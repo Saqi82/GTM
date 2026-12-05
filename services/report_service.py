@@ -1,6 +1,32 @@
 """Reports and ledgers. All amounts come from the same calc functions."""
+import csv
+import io
 from datetime import date as _date
 from . import bilti_service as bs
+
+
+def build_report_csv(month: str, totals: dict) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["month", month])
+    writer.writerow(["count", totals["count"]])
+    writer.writerow(["kiraya", totals["kiraya"]])
+    writer.writerow(["advance", totals["advance"]])
+    writer.writerow(["commission", totals["commission"]])
+    writer.writerow(["weight_ton", totals["weight_ton"]])
+    writer.writerow([])
+    writer.writerow(["broker", "count", "commission"])
+    for name, values in totals["by_broker"].items():
+        writer.writerow([name, values["count"], values["commission"]])
+    writer.writerow([])
+    writer.writerow(["route", "count"])
+    for route, count in totals["by_route"].items():
+        writer.writerow([route, count])
+    writer.writerow([])
+    writer.writerow(["vehicle", "count", "commission"])
+    for name, values in totals["by_vehicle"].items():
+        writer.writerow([name, values["count"], values["commission"]])
+    return output.getvalue()
 
 
 def _all(con, **kw):

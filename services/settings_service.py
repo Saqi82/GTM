@@ -3,9 +3,11 @@ import base64
 import binascii
 import hashlib
 import hmac
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 import sqlite3
+from db import commit, execute
 
 
 PIN_KEY = "app_pin"
@@ -14,19 +16,17 @@ PBKDF2_ITERATIONS = 200_000
 
 
 def get(con: sqlite3.Connection, key: str, default=None):
-    row = con.execute(
-        "SELECT value FROM settings WHERE key=?", (key,)
-    ).fetchone()
+    row = execute(con, "SELECT value FROM settings WHERE key=?", (key,), "ترتیبات پڑھنا").fetchone()
     return row["value"] if row is not None else default
 
 
 def set(con: sqlite3.Connection, key: str, value) -> None:
-    con.execute(
+    execute(con,
         "INSERT INTO settings(key, value) VALUES(?, ?) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         (key, str(value)),
-    )
-    con.commit()
+        "ترتیبات محفوظ کرنا")
+    commit(con, "ترتیبات محفوظ کرنا")
 
 
 def _validate_pin(pin) -> str:
@@ -117,3 +117,18 @@ def backup_is_due(con: sqlite3.Connection, days=3, now=None) -> bool:
         if now_dt.tzinfo is None:
             now_dt = now_dt.replace(tzinfo=timezone.utc)
     return now_dt - last_dt >= timedelta(days=days)
+
+
+def get_about_info(con: sqlite3.Connection, db_path: str) -> dict:
+    row = execute(con,
+        "SELECT COUNT(*) AS count FROM bilti WHERE deleted=0",
+        context="ڈیٹا بیس معلومات پڑھنا").fetchone()
+    try:
+        db_size = os.path.getsize(db_path)
+    except FileNotFoundError:
+        db_size = None
+    return {
+        "db_size": db_size,
+        "bilti_count": row["count"],
+        "last_backup": get_last_backup_time(con),
+    }

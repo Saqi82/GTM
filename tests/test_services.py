@@ -1,4 +1,5 @@
-import pytest, sqlite3
+import pytest
+import time
 from conftest import mk
 import db
 from services import bilti_service as bs, report_service as rs
@@ -6,12 +7,29 @@ from services import bilti_service as bs, report_service as rs
 
 def test_next_no_and_duplicate(con):
     assert bs.next_bilti_no(con) == 1
-    bs.create_bilti(con, mk(110))
+    first_id = bs.create_bilti(con, mk(110))
     assert bs.next_bilti_no(con) == 111
     assert bs.is_duplicate(con, 110)
     assert not bs.is_duplicate(con, 111)
-    with pytest.raises(sqlite3.IntegrityError):
-        bs.create_bilti(con, mk(110))
+    assert not bs.is_duplicate(con, 110, exclude_id=first_id)
+    bs.create_bilti(con, mk(110))
+    assert bs.is_duplicate(con, 110)
+
+
+def test_entry_defaults_brokers_and_summary(con, own):
+    brokers = bs.list_brokers(con)
+    assert brokers[0]["id"] == own and brokers[0]["is_own"] == 1
+    other = bs.create_broker(con, "Ali Adda")
+    assert [b["id"] for b in bs.list_brokers(con)] == [own, other]
+    with pytest.raises(ValueError):
+        bs.create_broker(con, " ")
+
+    assert bs.get_entry_defaults(con) == {"date": None, "broker_id": None}
+    bs.remember_entry_defaults(con, "2026-12-03", other)
+    assert bs.get_entry_defaults(con) == {"date": "2026-12-03", "broker_id": other}
+    assert bs.entry_summary(61000, 51000, 3000) == {
+        "gari_milega": 58000, "party_baqaya": 10000
+    }
 
 
 def test_create_and_totals(con):
@@ -69,6 +87,14 @@ def test_invalid_bilti_rejected(con):
         bs.create_bilti(con, mk(1, w=-1))
     with pytest.raises(ValueError):
         bs.create_bilti(con, mk(None))
+    with pytest.raises(ValueError):
+        bs.create_bilti(con, dict(mk(1), vehicle_no=""))
+    with pytest.raises(ValueError):
+        bs.create_bilti(con, dict(mk(1), date="2023-02-30"))
+    with pytest.raises(ValueError):
+        bs.create_bilti(con, dict(mk(1), kiraya=1_000_000_001))
+    with pytest.raises(ValueError):
+        bs.create_bilti(con, dict(mk(1), weight_ton=10_001))
 
 
 def test_update_writes_audit(con):
@@ -197,3 +223,45 @@ def test_broker_ledger(con, demo):
     own, other = demo
     assert rs.broker_ledger(con, own) == {"trips": 2, "kiraya": 131000, "commission": 7000, "party_baqaya": 10000}
     assert rs.broker_ledger(con, other)["party_baqaya"] == 50000
+
+
+def test_3000_record_search_and_report_performance(con, own):
+    rows = [
+        (
+            n,
+            f"2026-{(n % 12) + 1:02d}-{(n % 28) + 1:02d}",
+            f"TLS {n:04d}",
+            "Cotton",
+            "Faisalabad",
+            "Karachi",
+            25.0,
+            own,
+            61000,
+            51000,
+            3000,
+            "",
+            0,
+        )
+        for n in range(1, 3001)
+    ]
+    con.executemany(
+        "INSERT INTO bilti("
+        "bilti_no,date,vehicle_no,goods,from_stop,to_stop,weight_ton,broker_id,"
+        "kiraya,advance,commission,note,deleted"
+        ") VALUES(" + ",".join("?" for _ in range(13)) + ")",
+        rows,
+    )
+    con.commit()
+
+    started = time.perf_counter()
+    assert len(bs.search(con, text="TLS", limit=50)) == 50
+    search_ms = (time.perf_counter() - started) * 1000
+
+    started = time.perf_counter()
+    monthly = rs.monthly(con, "2026-12")
+    report_ms = (time.perf_counter() - started) * 1000
+
+    assert monthly["count"] >= 0
+    assert search_ms < 300, search_ms
+    assert report_ms < 300, report_ms
+    print(f"3000 benchmark: search={search_ms:.1f}ms report={report_ms:.1f}ms")

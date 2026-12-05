@@ -2,14 +2,20 @@ import asyncio
 import os
 import sqlite3
 import tempfile
+from urllib.parse import quote
 
 import flet as ft
 
 import db
 from brand import APP_NAME, APP_SHORT_NAME, TAGLINE
-from services import backup_service, settings_service
+from services import backup_service, export_service, settings_service
 from strings_ur import (
+    BACKUP_DUE_MESSAGE,
+    BACKUP_DUE_TITLE,
     CLOSE,
+    DB_ERROR,
+    DETAIL_IMAGE_FAILED,
+    DETAIL_SHARE_FAILED,
     PIN_BACKSPACE,
     PIN_CLEAR,
     PIN_CONFIRM_TITLE,
@@ -25,28 +31,56 @@ from strings_ur import (
     RESTORE_INVALID_FILE,
     RESTORE_PICKER_TITLE,
     RESTORE_SUCCESS,
-    SETTINGS_DESCRIPTION,
     SETTINGS_TITLE,
+    DETAIL_SHARE_IMAGE,
+    LANGUAGE_ENGLISH,
+    LANGUAGE_TITLE,
+    LANGUAGE_URDU,
     STAT_SAMPLE,
     TAB_ACCOUNTS,
     TAB_NEW_BILTI,
     TAB_RECORDS,
     TAB_REPORTS,
 )
+from ui.detail_screen import build_detail_screen
+from ui.entry_screen import build_entry_screen
+from ui.ledger_screen import build_ledger_screen
+from ui.list_screen import build_list_screen
+from ui.report_screen import build_report_screen
+from ui.settings_screen import build_settings_screen
 from ui.theme import card, configure_page, section_title
+from ui.localization import localize_control
 
 
 def main(page: ft.Page) -> None:
-    con = db.connect()
+    try:
+        con = db.connect()
+    except db.DatabaseOperationError:
+        con = None
     file_picker = ft.FilePicker()
+    share = ft.Share()
+    url_launcher = ft.UrlLauncher()
+    page.services.append(file_picker)
+    page.services.extend([share, url_launcher])
     pin_entry = ""
     expected_pin = None
     active_tab = 0
     main_content = None
+    backup_prompt_shown = False
 
     page.title = APP_NAME
     page.padding = 0
     configure_page(page)
+    current_language = settings_service.get(con, "app_language", "ur")
+    if current_language not in ("ur", "en"):
+        current_language = "ur"
+    page.rtl = current_language == "ur"
+
+    def language_label(text_ur: str, text_en: str) -> str:
+        return text_en if current_language == "en" else text_ur
+
+    def localize(control):
+        return localize_control(control, current_language)
 
     def show_notice(message: str) -> None:
         page.show_dialog(
@@ -64,7 +98,6 @@ def main(page: ft.Page) -> None:
 
     async def restore_backup(_: ft.ControlEvent) -> None:
         nonlocal con
-        page.pop_dialog()
         temporary_path = None
         try:
             selected = await file_picker.pick_files(
@@ -111,22 +144,73 @@ def main(page: ft.Page) -> None:
                 os.remove(temporary_path)
 
     def open_settings(_: ft.ControlEvent) -> None:
+        if main_content is None:
+            raise RuntimeError("Main navigation content has not been initialized")
+        previous_content = main_content.content
+
+        def go_back() -> None:
+            main_content.content = previous_content
+            page.update()
+
+        main_content.content = localize(build_settings_screen(
+            page,
+            con,
+            file_picker,
+            share,
+            go_back,
+            restore_backup,
+        ))
+        page.update()
+
+    def show_backup_due() -> None:
         page.show_dialog(
             ft.AlertDialog(
-                title=ft.Text(SETTINGS_TITLE),
-                content=ft.Text(SETTINGS_DESCRIPTION),
+                title=ft.Text(BACKUP_DUE_TITLE),
+                content=ft.Text(BACKUP_DUE_MESSAGE),
                 actions=[
-                    ft.TextButton(
-                        content=RESTORE_BACKUP,
-                        on_click=restore_backup,
-                    ),
                     ft.TextButton(
                         content=CLOSE,
                         on_click=lambda _: page.pop_dialog(),
+                        height=48,
+                    ),
+                    ft.FilledButton(
+                        content=BACKUP_DUE_TITLE,
+                        on_click=lambda _: (
+                            page.pop_dialog(),
+                            open_settings(None),
+                        ),
+                        height=48,
                     ),
                 ],
             )
         )
+
+    async def share_bilti(bilti: dict) -> None:
+        try:
+            message = export_service.bilti_share_text(bilti)
+            url = "https://wa.me/?text=" + quote(message, safe="")
+            await url_launcher.launch_url(
+                url,
+                mode=ft.LaunchMode.EXTERNAL_APPLICATION,
+            )
+        except (OSError, RuntimeError, ValueError):
+            show_notice(DETAIL_SHARE_FAILED)
+
+    async def share_bilti_image(bilti: dict) -> None:
+        try:
+            image_data = export_service.bilti_image_png(bilti)
+            await share.share_files(
+                [
+                    ft.ShareFile.from_bytes(
+                        image_data,
+                        mime_type="image/png",
+                        name=f"gtm-bilti-{bilti['bilti_no']}.png",
+                    )
+                ],
+                title=DETAIL_SHARE_IMAGE,
+            )
+        except (ImportError, OSError, RuntimeError, ValueError):
+            show_notice(DETAIL_IMAGE_FAILED)
 
     def render_splash() -> None:
         page.clean()
@@ -141,13 +225,7 @@ def main(page: ft.Page) -> None:
                         ft.Icons.LOCAL_SHIPPING,
                         size=68,
                         color=ft.Colors.GREEN_800,
-                    ),
-                    ft.Text(
-                        APP_SHORT_NAME,
-                        size=56,
-                        weight=ft.FontWeight.BOLD,
-                        text_align=ft.TextAlign.CENTER,
-                        rtl=False,
+                        semantics_label=APP_SHORT_NAME,
                     ),
                     ft.Text(
                         APP_NAME,
@@ -182,7 +260,10 @@ def main(page: ft.Page) -> None:
             rtl=False,
         )
         title = ft.Text(
-            PIN_CREATE_TITLE if setup else PIN_ENTER_TITLE,
+            (
+                "Create your 4-digit PIN" if setup else "Enter your PIN"
+            ) if current_language == "en" else
+            (PIN_CREATE_TITLE if setup else PIN_ENTER_TITLE),
             size=22,
             weight=ft.FontWeight.W_600,
             text_align=ft.TextAlign.CENTER,
@@ -290,7 +371,14 @@ def main(page: ft.Page) -> None:
             )
         )
 
-        warning = PIN_SETUP_WARNING if setup else PIN_FORGOT_WARNING
+        if current_language == "en":
+            warning = (
+                "The PIN cannot be recovered if forgotten. Restore a backup to regain access."
+                if setup
+                else "Forgot your PIN? Restore a backup to regain access."
+            )
+        else:
+            warning = PIN_SETUP_WARNING if setup else PIN_FORGOT_WARNING
         page.clean()
         page.appbar = None
         page.navigation_bar = None
@@ -299,12 +387,11 @@ def main(page: ft.Page) -> None:
         page.add(
             ft.Column(
                 controls=[
-                    ft.Text(
-                        APP_SHORT_NAME,
-                        size=40,
-                        weight=ft.FontWeight.BOLD,
-                        text_align=ft.TextAlign.CENTER,
-                        rtl=False,
+                    ft.Icon(
+                        ft.Icons.LOCAL_SHIPPING,
+                        size=44,
+                        color=ft.Colors.GREEN_800,
+                        semantics_label=APP_SHORT_NAME,
                     ),
                     ft.Text(
                         TAGLINE,
@@ -337,7 +424,81 @@ def main(page: ft.Page) -> None:
             )
         )
 
+    def show_list() -> None:
+        if main_content is None:
+            raise RuntimeError("Main navigation content has not been initialized")
+        main_content.content = localize(build_list_screen(
+            page,
+            con,
+            on_open=show_detail,
+            on_new=show_new_entry,
+        ))
+        page.update()
+
+    def show_detail(bilti_id: int) -> None:
+        if main_content is None:
+            raise RuntimeError("Main navigation content has not been initialized")
+        main_content.content = localize(build_detail_screen(
+            page,
+            con,
+            bilti_id,
+            on_back=show_list,
+            on_edit=show_edit,
+            on_deleted=show_list,
+            on_refresh=lambda: show_detail(bilti_id),
+            on_share=share_bilti,
+            on_share_image=share_bilti_image,
+        ))
+        page.update()
+
+    def show_new_entry() -> None:
+        nonlocal active_tab
+        active_tab = 0
+        if main_content is None:
+            raise RuntimeError("Main navigation content has not been initialized")
+        page.navigation_bar.selected_index = active_tab
+        main_content.content = localize(build_entry_screen(page, con))
+        page.update()
+
+    def show_edit(bilti_id: int) -> None:
+        if main_content is None:
+            raise RuntimeError("Main navigation content has not been initialized")
+        main_content.content = localize(build_entry_screen(
+            page,
+            con,
+            bilti_id,
+            on_saved=lambda: show_detail(bilti_id),
+        ))
+        page.update()
+
+    def select_language(language: str) -> None:
+        nonlocal current_language
+        if language not in ("ur", "en"):
+            return
+        current_language = language
+        settings_service.set(con, "app_language", language)
+        page.rtl = language == "ur"
+        configure_page(page)
+        if main_content is not None:
+            render_main()
+        else:
+            render_pin_screen()
+
     def tab_content(index: int) -> ft.Control:
+        if index == 0:
+            return localize(build_entry_screen(page, con))
+        if index == 1:
+            return localize(build_list_screen(
+                page,
+                con,
+                on_open=show_detail,
+                on_new=show_new_entry,
+            ))
+        if index == 2:
+            return localize(build_ledger_screen(page, con, on_new=show_new_entry))
+        if index == 3:
+            return localize(build_report_screen(page, con))
+
         titles = (
             TAB_NEW_BILTI,
             TAB_RECORDS,
@@ -366,13 +527,32 @@ def main(page: ft.Page) -> None:
         return ft.Column(controls=content, spacing=16)
 
     def render_main() -> None:
-        nonlocal active_tab, main_content
+        nonlocal active_tab, main_content, backup_prompt_shown
         page.clean()
         page.vertical_alignment = ft.MainAxisAlignment.START
         page.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
         page.appbar = ft.AppBar(
-            title=ft.Text(APP_SHORT_NAME, rtl=False),
+            title=ft.Icon(
+                ft.Icons.LOCAL_SHIPPING,
+                size=28,
+                color=ft.Colors.GREEN_800,
+                semantics_label=APP_SHORT_NAME,
+            ),
             actions=[
+                ft.PopupMenuButton(
+                    icon=ft.Icons.TRANSLATE,
+                    tooltip=LANGUAGE_TITLE,
+                    items=[
+                        ft.PopupMenuItem(
+                            content=ft.Text(f"{'✓ ' if current_language == 'ur' else ''}{LANGUAGE_URDU}"),
+                            on_click=lambda _: select_language("ur"),
+                        ),
+                        ft.PopupMenuItem(
+                            content=ft.Text(f"{'✓ ' if current_language == 'en' else ''}{LANGUAGE_ENGLISH}"),
+                            on_click=lambda _: select_language("en"),
+                        ),
+                    ],
+                ),
                 ft.IconButton(
                     icon=ft.Icons.SETTINGS_OUTLINED,
                     tooltip=SETTINGS_TITLE,
@@ -385,19 +565,19 @@ def main(page: ft.Page) -> None:
             destinations=[
                 ft.NavigationBarDestination(
                     icon=ft.Icons.ADD_CIRCLE_OUTLINE,
-                    label=TAB_NEW_BILTI,
+                    label=language_label(TAB_NEW_BILTI, "New Bilti"),
                 ),
                 ft.NavigationBarDestination(
                     icon=ft.Icons.RECEIPT_LONG_OUTLINED,
-                    label=TAB_RECORDS,
+                    label=language_label(TAB_RECORDS, "Records"),
                 ),
                 ft.NavigationBarDestination(
                     icon=ft.Icons.ACCOUNT_BALANCE_WALLET_OUTLINED,
-                    label=TAB_ACCOUNTS,
+                    label=language_label(TAB_ACCOUNTS, "Accounts"),
                 ),
                 ft.NavigationBarDestination(
                     icon=ft.Icons.ASSESSMENT_OUTLINED,
-                    label=TAB_REPORTS,
+                    label=language_label(TAB_REPORTS, "Reports"),
                 ),
             ],
             on_change=change_tab,
@@ -410,6 +590,10 @@ def main(page: ft.Page) -> None:
             content=tab_content(active_tab),
         )
         page.add(main_content)
+        if not backup_prompt_shown:
+            backup_prompt_shown = True
+            if settings_service.backup_is_due(con, 3):
+                show_backup_due()
 
     def change_tab(event: ft.ControlEvent) -> None:
         nonlocal active_tab
@@ -425,6 +609,11 @@ def main(page: ft.Page) -> None:
 
     render_splash()
     page.run_task(continue_after_splash)
+
+    async def lock_portrait() -> None:
+        await page.set_allowed_device_orientations([ft.DeviceOrientation.PORTRAIT_UP])
+
+    page.run_task(lock_portrait)
 
 
 if __name__ == "__main__":

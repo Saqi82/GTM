@@ -1,0 +1,41 @@
+[project]
+name = "gtm"
+version = "1.0.0"
+description = "GTM — Goods Transport Management: Smart Adda, Tezz Bilty, Saaf Hisab"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "flet",
+    "flet-charts",
+    "qrcode[pil]",
+    "arabic-reshaper",
+    "python-bidi==0.4.2",
+]
+
+[tool.flet]
+product = "GTM — Goods Transport Management"
+build_number = 1
+icon_background = "#1B6B3A"
+
+[tool.flet.app]
+path = "."
+module = "main.py"
+
+[tool.flet.android]
+bundle_id = "com.gtm.adda"
+
+[tool.flet.android.gradle_properties]
+"org.gradle.jvmargs" = "-Xmx2G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=256m -XX:+HeapDumpOnOutOfMemoryError"
+"org.gradle.workers.max" = "2"
+
+[tool.flet.android.manifest_application]
+label = "GTM"
+
+[tool.flet.splash]
+color = "#F5FAF6"
+dark_color = "#F5FAF6"
+
+[tool.flet.android.splash]
+color = "#F5FAF6"
+dark_color = "#F5FAF6"
+icon_background = "#F5FAF6"
+icon_dark_background = "#F5FAF6"

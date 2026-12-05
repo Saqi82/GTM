@@ -1,3 +1,7 @@
 flet
+flet-charts
 pytest
+pytest-cov
 qrcode[pil]
+arabic-reshaper
+python-bidi==0.4.2

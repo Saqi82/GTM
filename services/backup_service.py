@@ -2,8 +2,10 @@
 import os
 import shutil
 import sqlite3
+import tempfile
 from datetime import datetime
 from db import LATEST_VERSION
+from services import settings_service
 
 
 def backup_filename() -> str:
@@ -17,6 +19,23 @@ def backup(con: sqlite3.Connection, dest_path: str) -> str:
     finally:
         dst.close()
     return dest_path
+
+
+def backup_bytes(
+    con: sqlite3.Connection, last_backup_time: datetime | None = None
+) -> bytes:
+    """Create a consistent SQLite backup and return its bytes."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, backup_filename())
+        backup(con, path)
+        if last_backup_time is not None:
+            snapshot = sqlite3.connect(path)
+            try:
+                settings_service.set_last_backup_time(snapshot, last_backup_time)
+            finally:
+                snapshot.close()
+        with open(path, "rb") as backup_file:
+            return backup_file.read()
 
 
 def validate_backup(path: str) -> None:

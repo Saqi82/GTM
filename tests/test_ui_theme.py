@@ -2,7 +2,9 @@ import pytest
 
 import flet as ft
 from strings_ur import STATUS_CLEAR, STATUS_GARI_BAQI, STATUS_PARTY_BAQI
+from strings_en import ENTRY_TITLE
 from ui.theme import status_chip
+from ui.localization import localize_control
 
 
 @pytest.mark.parametrize(
@@ -23,3 +25,9 @@ def test_status_chip_uses_status_color(status, label, foreground, background):
 def test_status_chip_rejects_unknown_status():
     with pytest.raises(ValueError):
         status_chip("unknown")
+
+
+def test_localization_changes_visible_control_text():
+    control = ft.Text("نئی بلٹی")
+    localize_control(control, "en")
+    assert control.value == ENTRY_TITLE
